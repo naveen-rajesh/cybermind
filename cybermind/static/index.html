@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cybermind</title>
+<link rel="preload" href="/static/fonts/google-sans.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+  /* Google Sans is bundled (SIL OFL, see fonts/OFL.txt) so it renders offline too */
+  @font-face { font-family: "Google Sans"; src: url(/static/fonts/google-sans.woff2) format("woff2"); font-weight: 400 700; font-display: swap;
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: "Google Sans"; src: url(/static/fonts/google-sans-ext.woff2) format("woff2"); font-weight: 400 700; font-display: swap;
+    unicode-range: U+0100-02AF, U+0304, U+0308, U+0329, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: "Google Sans Code"; src: url(/static/fonts/google-sans-code-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+  @font-face { font-family: "Google Sans Code"; src: url(/static/fonts/google-sans-code-500.woff2) format("woff2"); font-weight: 500 700; font-display: swap; }
+  :root {
+    --bg: #07080b; --ink: #e9ebf0; --dim: #8a909c; --faint: #3a3f4a;
+    --ember: #ff8a3d; --cyan: #7fd6ff; --ok: #6fdc9a; --warn: #ffc857; --bad: #ff6b6b;
+    --sans: "Google Sans", "Product Sans", system-ui, sans-serif;
+    --mono: "Google Sans Code", ui-monospace, Menlo, monospace;
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  input, button { font-family: inherit; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: var(--sans); overflow: hidden; }
+  canvas { position: fixed; inset: 0; display: block; }
+  #fx { z-index: 4; pointer-events: none; }
+  .kw { color: #ffe2c8; font-weight: 500; transition: opacity .5s, text-shadow 1.2s; }
+  .kw.forming { opacity: 0; }
+  .kw.lit { text-shadow: 0 0 12px rgba(255,138,61,.75); }
+
+  /* stage = the sphere's half of the screen; panel = where answers are read */
+  :root { --split: 47vw; }
+  header { position: fixed; top: 22px; left: 28px; display: flex; align-items: baseline; gap: 14px; z-index: 3; pointer-events: none; }
+  header h1 { font-size: 17px; font-weight: 600; letter-spacing: .02em; margin: 0; }
+  header .status { font-size: 12px; color: var(--dim); }
+  header .status b { font-weight: 500; color: var(--ink); }
+
+  #shelf { position: fixed; left: 0; width: var(--split); bottom: 34px; padding: 0 40px; z-index: 3;
+           display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  .doc { display: inline-flex; align-items: center; gap: 8px; max-width: 260px; font-size: 12.5px; padding: 6px 8px 6px 12px;
+         border: 1px solid #1e222a; border-radius: 16px; background: rgba(12,13,17,.7); }
+  .doc span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .doc small { color: var(--dim); }
+  .doc button { background: none; border: 0; color: var(--faint); cursor: pointer; font-size: 14px; padding: 0 2px; line-height: 1; }
+  .doc button:hover { color: var(--bad); }
+  .stagehint { position: fixed; left: 0; width: var(--split); top: calc(50% - 10px); text-align: center; z-index: 2;
+               color: var(--dim); font-size: 14px; pointer-events: none; transition: opacity .6s; }
+
+  #panel { position: fixed; top: 0; right: 0; bottom: 0; left: var(--split); z-index: 3; display: flex; flex-direction: column;
+           background: transparent; }
+  #thread { flex: 1; overflow-y: auto; padding: 72px clamp(24px, 5vw, 72px) 24px 0; scroll-behavior: smooth; scrollbar-width: none;
+            -webkit-mask-image: linear-gradient(transparent 0, #000 64px, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(transparent 0, #000 64px, #000 calc(100% - 24px), transparent); }
+  #thread::-webkit-scrollbar { display: none; }
+  .empty { max-width: 460px; margin: 18vh 0 0; color: var(--dim); font-size: 15px; line-height: 1.65; }
+  .empty h2 { color: var(--ink); font-size: 26px; font-weight: 500; line-height: 1.2; margin: 0 0 12px; letter-spacing: -.01em; }
+  .turn { max-width: 620px; padding: 0 0 34px; margin: 0 0 34px; border-bottom: 1px solid rgba(255,255,255,.05); animation: rise .45s ease-out; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+  .turn .q { font-size: 21px; font-weight: 500; line-height: 1.3; margin: 0 0 14px; letter-spacing: -.005em; text-wrap: balance; }
+  .ans { font-size: 16px; line-height: 1.7; color: #d6d9df; }
+  .ans .s { border-radius: 3px; transition: background .3s; }
+  .ans .s.weak { box-shadow: inset 0 -2px 0 rgba(255,200,87,.6); }
+  .ans .s.unsupported { box-shadow: inset 0 -2px 0 rgba(255,107,107,.8); }
+  .ans .s:hover { background: rgba(255,255,255,.04); }
+  .ans .wait { color: var(--dim); font-size: 13px; }
+  .cite { display: inline-block; font: 500 11px var(--mono); color: var(--bg); background: var(--cyan);
+          border-radius: 9px; padding: 1px 6px; margin: 0 1px; cursor: pointer; vertical-align: 2px; }
+  .cite:hover { background: #fff; }
+  .caret { display: inline-block; width: 7px; height: 15px; background: var(--ember); vertical-align: -2px; margin-left: 2px; animation: blink .9s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .meta { margin-top: 14px; font-size: 12px; color: var(--dim); display: flex; gap: 6px 14px; flex-wrap: wrap; align-items: center; }
+  .meta .g { font-weight: 600; }
+  .meta a { color: var(--cyan); cursor: pointer; text-decoration: none; }
+
+  form { display: flex; gap: 8px; align-items: center; padding: 14px clamp(24px, 5vw, 72px) 30px 0; }
+  form .box { position: relative; flex: 1; max-width: 620px; }
+  form input[type=text] { width: 100%; font-size: 15px; color: var(--ink); background: rgba(18,20,26,.7); border: 1px solid #22262f; backdrop-filter: blur(6px);
+                          border-radius: 24px; padding: 14px 52px 14px 20px; outline: none; }
+  form input[type=text]:focus { border-color: #464d5a; }
+  #go { position: absolute; right: 6px; top: 6px; width: 36px; height: 36px; border-radius: 50%; border: 0;
+        background: var(--ink); color: var(--bg); font-size: 16px; cursor: pointer; }
+  #go:disabled { opacity: .35; cursor: default; }
+  #pick { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 50%; border: 1px dashed #2c313b;
+          color: var(--dim); cursor: pointer; font-size: 20px; }
+  #pick:hover { border-color: var(--ember); color: var(--ink); }
+
+  #drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(400px, 100vw); background: #0e1015;
+            border-left: 1px solid #1d2028; padding: 64px 24px 24px; overflow-y: auto; z-index: 5;
+            transform: translateX(100%); transition: transform .35s cubic-bezier(.2,.8,.2,1); box-shadow: -20px 0 40px rgba(0,0,0,.4); }
+  #drawer.open { transform: none; }
+  #drawer .close { position: absolute; top: 16px; right: 18px; background: none; border: 0; color: var(--dim); font-size: 22px; cursor: pointer; width: 44px; height: 44px; }
+  #drawer h2 { font-size: 12px; color: var(--dim); font-weight: 500; margin: 0 0 4px; }
+  .src { padding: 14px 0; border-bottom: 1px solid #1b1e25; }
+  .src.hl { animation: hl 1.4s; }
+  @keyframes hl { from { background: rgba(127,214,255,.12); } to { background: transparent; } }
+  .src .t { font-size: 13px; font-weight: 500; }
+  .src .t i { font: 500 11px var(--mono); color: var(--bg); background: var(--cyan); border-radius: 9px; padding: 1px 6px; font-style: normal; margin-right: 6px; }
+  .src .h { font-size: 12px; color: var(--dim); margin: 3px 0 8px; }
+  .src p { font-size: 13px; line-height: 1.55; color: #c3c7cf; margin: 0; white-space: pre-wrap; }
+  .src .r { font: 11px var(--mono); color: var(--faint); margin-top: 8px; }
+  .src mark { background: rgba(127,214,255,.18); color: inherit; border-radius: 2px; }
+
+  #toast { position: fixed; left: calc(var(--split) / 2); top: 64px; transform: translateX(-50%); font-size: 13px; background: #1a1d24;
+           padding: 8px 16px; border-radius: 16px; z-index: 6; opacity: 0; transition: opacity .3s; pointer-events: none; white-space: nowrap; }
+  #toast.show { opacity: 1; }
+  #drop { position: fixed; inset: 0; z-index: 7; display: none; align-items: center; justify-content: center;
+          font-size: 18px; background: rgba(7,8,11,.6); border: 2px dashed var(--ember); }
+  body.dragging #drop { display: flex; }
+
+  /* phones: sphere on top, panel underneath */
+  @media (max-width: 860px) {
+    :root { --split: 0px; }
+    header { left: 20px; right: 20px; flex-wrap: wrap; row-gap: 2px; }
+    #panel { left: 0; top: 34vh; }
+    #thread { padding: 22px 20px 16px; }
+    .empty { margin-top: 2vh; }
+    .turn .q { font-size: 18px; }
+    form { padding: 10px 16px 18px; }
+    #thread { -webkit-mask-image: linear-gradient(transparent 0, #000 22px, #000 calc(100% - 16px), transparent); mask-image: linear-gradient(transparent 0, #000 22px, #000 calc(100% - 16px), transparent); }
+    #shelf, .stagehint { display: none; }
+    #toast { left: 50%; top: 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<canvas id="fx"></canvas>
+
+<header>
+  <h1>cybermind</h1>
+  <span class="status" id="status">connecting…</span>
+</header>
+<div class="stagehint" id="stagehint"></div>
+<div id="shelf"></div>
+
+<section id="panel">
+  <div id="thread"></div>
+  <form id="ask" autocomplete="off">
+    <label id="pick" title="Add a report (pdf, md, txt, html)">+<input type="file" id="file" multiple accept=".pdf,.md,.markdown,.txt,.html,.htm" hidden></label>
+    <div class="box">
+      <input type="text" id="q" placeholder="Ask about your reports…" maxlength="500">
+      <button id="go" aria-label="Ask">↑</button>
+    </div>
+  </form>
+</section>
+
+<aside id="drawer"><button class="close" id="close" aria-label="Close">×</button><div id="sources"></div></aside>
+<div id="toast"></div>
+<div id="drop">Drop to add to the knowledge base</div>
+
+<script>
+{
+/* ---------- the sphere ----------
+   Particles sit on a slowly turning sphere. The cursor burns the ones it
+   passes: they're kicked away, glow orange, drift up like ash, then spring
+   home and cool. While an answer streams, embers peel off the sphere and fly
+   into the line being written on the panel. */
+const cv = document.getElementById('c'), cx = cv.getContext('2d');
+const fv = document.getElementById('fx'), fx = fv.getContext('2d');
+let W, H, DPR, R, CX, CY, mobile, panelBox;
+const N = innerWidth < 700 ? 1300 : 2400;
+const P = [], sparks = [];
+const mouse = { x: -1e4, y: -1e4, vx: 0, vy: 0 };
+const state = window.orb = { mode: 'idle', swirl: 0, pulse: 0, energy: 0, empty: true, target: null };
+
+function resize() {
+  DPR = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight; mobile = W <= 860;
+  cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (mobile) { CX = W / 2; CY = (H * .34 + 60) / 2; R = Math.min(W * .3, (H * .34 - 66) / 2); }
+  else { const sw = W * .47; CX = sw * .56; CY = H * .47; R = Math.min(sw, H) * .38; }
+  panelBox = document.getElementById('panel').getBoundingClientRect();
+  fv.width = W * DPR; fv.height = H * DPR; fv.style.width = W + 'px'; fv.style.height = H + 'px';
+  fx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+resize(); addEventListener('resize', resize);
+
+for (let i = 0; i < N; i++) {
+  const y = 1 - (i / (N - 1)) * 2, rad = Math.sqrt(1 - y * y), th = i * 2.399963;
+  const j = 1 + (Math.random() - .5) * .16;
+  P.push({ hx: Math.cos(th) * rad * j, hy: y * j, hz: Math.sin(th) * rad * j,
+           x: CX + (Math.random() - .5) * W * .6, y: CY + (Math.random() - .5) * H * .6, vx: 0, vy: 0,
+           burn: 0, seed: Math.random() * 1000, s: .6 + Math.random() * .9 });
+}
+
+// called once per streamed token: send a few embers to the caret
+state.emit = (n = 5) => {
+  const t = state.target; if (!t) return;
+  for (let k = 0; k < n; k++) {
+    const p = P[(Math.random() * P.length) | 0];
+    p.burn = Math.max(p.burn, .8);
+    sparks.push({ x: p.x, y: p.y, px: p.x, py: p.y, vx: (Math.random() - .5) * 3, vy: (Math.random() - .5) * 3 - 1,
+                  tx: t.x, ty: t.y + (Math.random() - .5) * 14, life: 0 });
+  }
+};
+
+/* Key terms in a finished answer are assembled out of the sphere: the word is
+   rasterised off-screen, its lit pixels become targets, and particles fly from
+   the sphere to sit on them before the real text fades in underneath. */
+const glyphs = [];
+const scratch = document.createElement('canvas'), sx = scratch.getContext('2d', { willReadFrequently: true });
+state.form = (el, delay = 0) => setTimeout(() => {
+  const r = el.getBoundingClientRect(); if (!r.width || r.bottom < 0 || r.top > H) { el.classList.remove('forming'); return; }
+  const cs = getComputedStyle(el), w = Math.ceil(r.width) + 4, h = Math.ceil(r.height) + 4;
+  scratch.width = w; scratch.height = h;
+  sx.clearRect(0, 0, w, h); sx.font = cs.font; sx.textBaseline = 'middle'; sx.fillStyle = '#fff';
+  sx.fillText(el.textContent, 2, h / 2 + 1);
+  const data = sx.getImageData(0, 0, w, h).data, pts = [];
+  const step = r.height > 22 ? 1.6 : 1.25;
+  for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step)
+    if (data[((y | 0) * w + (x | 0)) * 4 + 3] > 120) pts.push([r.left - 2 + x, r.top - 2 + y]);
+  const keep = pts.length > 900 ? pts.filter(() => Math.random() < 900 / pts.length) : pts;
+  const g = { el, n: keep.length, arrived: 0, t: 0, done: false };
+  for (const [tx, ty] of keep) {
+    const src = P[(Math.random() * P.length) | 0]; src.burn = Math.max(src.burn, .9);
+    glyphs.push({ g, x: src.x, y: src.y, vx: (Math.random() - .5) * 8, vy: (Math.random() - .5) * 8 - 2,
+                  tx, ty, life: 0, hold: 0, a: 1, wob: Math.random() * 6.28 });
+  }
+  state.energy = Math.max(state.energy, .6);
+}, delay);
+
+function drawGlyphs(dt) {
+  fx.clearRect(0, 0, W, H);
+  if (!glyphs.length) return;
+  fx.globalCompositeOperation = 'lighter';
+  for (let i = glyphs.length - 1; i >= 0; i--) {
+    const q = glyphs[i], g = q.g;
+    q.life += dt;
+    const dx = q.tx - q.x, dy = q.ty - q.y, d = Math.hypot(dx, dy);
+    if (q.hold === 0) {
+      const k = Math.min(.07, .003 + q.life * .0006);
+      q.vx += dx * k * dt; q.vy += dy * k * dt;
+      q.vx *= Math.pow(.86, dt); q.vy *= Math.pow(.86, dt);
+      q.x += q.vx * dt; q.y += q.vy * dt;
+      if (d < 1.5 || q.life > 150) { q.hold = 1; q.x = q.tx; q.y = q.ty; g.arrived++; }
+    } else {
+      q.hold += dt;
+      q.x = q.tx + Math.sin(q.wob + q.hold * .2) * .3;
+    }
+    if (!g.done && g.arrived >= g.n * .97 && (g.hold = (g.hold || 0) + dt / Math.max(1, g.n)) > 22) {          // word assembled: swap in the real text
+      g.done = true; g.el.classList.remove('forming'); g.el.classList.add('lit');
+      setTimeout(() => g.el.classList.remove('lit'), 900);
+    }
+    if (g.done) q.a -= .035 * dt;
+    if (q.a <= 0) { glyphs.splice(i, 1); continue; }
+    const heat = Math.min(1, d / 160), sz = q.hold ? 1.3 : 1.6;
+    fx.fillStyle = `rgba(255,${(200 - 70 * heat) | 0},${(170 - 120 * heat) | 0},${(q.a * (q.hold ? .95 : .8)).toFixed(3)})`;
+    fx.fillRect(q.x, q.y, sz, sz);
+  }
+}
+
+let rot = 0, last = performance.now();
+function frame(now) {
+  const dt = Math.min(33, now - last) / 16.67; last = now;
+  state.swirl += ((state.mode === 'thinking' ? 1 : 0) - state.swirl) * .04 * dt;
+  state.pulse *= Math.pow(.94, dt);
+  state.energy *= Math.pow(.97, dt);
+  rot += (.0009 + state.swirl * .012) * dt;
+  mouse.vx *= .85; mouse.vy *= .85;
+
+  cx.globalCompositeOperation = 'source-over';
+  cx.fillStyle = 'rgba(7,8,11,.36)';
+  cx.fillRect(0, 0, W, H);
+  cx.globalCompositeOperation = 'lighter';
+
+  const cr = Math.cos(rot), sr = Math.sin(rot), tilt = .38, ct = Math.cos(tilt), st = Math.sin(tilt);
+  const rr = R * (1 - state.swirl * .16 + state.pulse * .22 + Math.sin(now / 1400) * .012);
+  const speed = Math.hypot(mouse.vx, mouse.vy);
+
+  for (const p of P) {
+    let x = p.hx * cr - p.hz * sr, z = p.hx * sr + p.hz * cr, y = p.hy;
+    const y2 = y * ct - z * st; z = y * st + z * ct; y = y2;
+    const persp = 1 / (1.9 - z * .55);
+    const tx = CX + x * rr * persp * 1.3, ty = CY + y * rr * persp * 1.3;
+
+    const k = p.burn > .05 ? .006 : .028;
+    p.vx += (tx - p.x) * k * dt; p.vy += (ty - p.y) * k * dt;
+    if (state.swirl > .01) {
+      const dx = p.x - CX, dy = p.y - CY, d = Math.hypot(dx, dy) + 1;
+      p.vx += (-dy / d) * state.swirl * .55 * dt; p.vy += (dx / d) * state.swirl * .55 * dt;
+    }
+    const mx = p.x - mouse.x, my = p.y - mouse.y, md = Math.hypot(mx, my), reach = 95 + speed * 2.2;
+    if (md < reach) {
+      const f = 1 - md / reach;
+      p.burn = Math.min(1, p.burn + f * (.35 + speed * .02));
+      p.vx += (mx / (md + 1)) * f * 2.4 + mouse.vx * f * .12;
+      p.vy += (my / (md + 1)) * f * 2.4 + mouse.vy * f * .12;
+    }
+    if (p.burn > .02) {
+      p.vy -= .045 * p.burn * dt;
+      p.vx += Math.sin(now * .003 + p.seed) * .03 * p.burn * dt;
+      p.burn *= Math.pow(.982, dt);
+    }
+    p.vx *= Math.pow(.9, dt); p.vy *= Math.pow(.9, dt);
+    p.x += p.vx * dt; p.y += p.vy * dt;
+
+    const depth = (z + 1.2) / 2.4, b = p.burn;
+    let a = (state.empty ? .3 : .48) + depth * .5 + state.energy * .3;
+    a = b > .5 ? a + (b - .5) : a * (1 - b * .6);
+    const size = Math.max(.4, p.s * (.8 + depth * 1.1) * (b > .5 ? 1 + b * .5 : 1 - b * .5));
+    const r = 150 + 105 * b + depth * 40, g = 190 - 70 * b + depth * 25, bl = 255 - 215 * b;
+    cx.fillStyle = `rgba(${r | 0},${g | 0},${bl | 0},${Math.min(1, a).toFixed(3)})`;
+    cx.fillRect(p.x, p.y, size, size);
+  }
+
+  // embers travelling to the panel: steer toward the caret, draw as short streaks
+  cx.lineCap = 'round';
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const s = sparks[i];
+    s.life += dt;
+    const dx = s.tx - s.x, dy = s.ty - s.y, d = Math.hypot(dx, dy);
+    const pull = Math.min(1.6, .25 + s.life * .03);
+    s.vx += (dx / (d + 1)) * pull * dt; s.vy += (dy / (d + 1)) * pull * dt;
+    s.vx *= Math.pow(.93, dt); s.vy *= Math.pow(.93, dt);
+    s.px = s.x; s.py = s.y; s.x += s.vx * dt; s.y += s.vy * dt;
+    const fade = Math.min(1, d / 120);
+    cx.strokeStyle = `rgba(255,${(150 + 60 * (1 - fade)) | 0},80,${(.25 + .6 * fade).toFixed(2)})`;
+    cx.lineWidth = 1.4;
+    cx.beginPath(); cx.moveTo(s.px, s.py); cx.lineTo(s.x, s.y); cx.stroke();
+    if (d < 8 || s.life > 200) sparks.splice(i, 1);
+  }
+  drawGlyphs(dt);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+addEventListener('pointermove', e => {
+  if (mouse.x > -1e3) { mouse.vx = e.clientX - mouse.x; mouse.vy = e.clientY - mouse.y; }
+  mouse.x = e.clientX; mouse.y = e.clientY;
+});
+document.addEventListener('pointerleave', () => { mouse.x = mouse.y = -1e4; });
+
+/* ---------- app ---------- */
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const turns = [];
+let docs = [], busy = false;
+
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600); }
+
+async function refresh() {
+  let chunks = 0, llm = '';
+  try {
+    const [h, d] = await Promise.all([fetch('/api/health').then(r => r.json()), fetch('/api/docs').then(r => r.json())]);
+    docs = d; chunks = h.chunks; llm = h.llm;
+    $('status').innerHTML = `<b>${d.length}</b> docs · <b>${chunks}</b> chunks · ${esc(llm)}`;
+  } catch { $('status').textContent = 'server offline'; }
+  state.empty = !docs.length;
+  $('shelf').innerHTML = docs.map(x => `<span class="doc" title="${esc(x.title)}"><span>${esc(x.title)}</span><small>${x.chunks}</small>
+    <button data-id="${esc(x.doc_id)}" aria-label="Remove ${esc(x.title)}">×</button></span>`).join('');
+  $('stagehint').textContent = docs.length ? '' : 'drop a report anywhere';
+  if (!turns.length) $('thread').innerHTML = `<div class="empty">${docs.length
+    ? `<h2>Ask about ${docs.length} report${docs.length > 1 ? 's' : ''}.</h2>Answers come only from your documents. Every sentence carries a citation, and anything the sources don't back up gets underlined.`
+    : `<h2>Nothing to read yet.</h2>Drop an incident report, threat brief or advisory onto the page, or use the + button. PDF, Markdown, text and HTML work.`}</div>`;
+}
+$('shelf').addEventListener('click', async e => {
+  const id = e.target.dataset.id; if (!id) return;
+  await fetch('/api/docs/' + id, { method: 'DELETE' }); toast('Removed'); refresh();
+});
+
+async function upload(files) {
+  for (const f of files) {
+    toast(`Reading ${f.name}…`); state.mode = 'thinking';
+    const fd = new FormData(); fd.append('file', f);
+    const r = await fetch('/api/upload', { method: 'POST', body: fd });
+    const j = await r.json().catch(() => ({}));
+    state.mode = 'idle';
+    if (r.ok) { state.pulse = 1; state.energy = 1; toast(`${j.title}: ${j.chunks} chunks in ${j.ms} ms`); }
+    else toast(j.detail || 'Upload failed');
+  }
+  refresh();
+}
+$('file').addEventListener('change', e => { upload([...e.target.files]); e.target.value = ''; });
+let dragDepth = 0;
+addEventListener('dragenter', e => { e.preventDefault(); dragDepth++; document.body.classList.add('dragging'); });
+addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging'); upload([...e.dataTransfer.files]); });
+
+// security identifiers worth assembling: CVEs, ATT&CK IDs, IPs, versions, files, hashes, account-style names
+const KEY = /\b(\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4}|CVE-\d{4}-\d{4,}|T\d{4}(?:\.\d{3})?|\d{1,3}(?:\.\d{1,3}){3}|\d+\.\d+\.\d+|[\w-]+\.(?:aspx|php|jsp|exe|dll|ps1|sh|bat|js)|[a-f0-9]{16,}|(?:svc|srv|adm|admin|sa)[-_][\w-]+|[A-Z]{2,}\d+[A-Z0-9]*)\b/g;
+function markKeys(text, seen) {
+  return text.replace(KEY, m => {
+    if (seen.size >= 4 || seen.has(m) || m.length < 4) return m;
+    seen.add(m); return `\u0001${m}\u0002`;
+  });
+}
+const withCites = (text, t) => esc(text).replace(/\[(\d+)\]/g, (m, n) => t.sources[n - 1] ? `<span class="cite" data-t="${t.i}" data-n="${n}">${n}</span>` : m)
+  .replace(/\u0001(.*?)\u0002/g, '<span class="kw forming">$1</span>');
+
+function openSources(t, focus) {
+  const STOP = new Set('the and was were what which when where who how did does for from into with that this have has had are about there their'.split(' '));
+  const words = new Set((t.q.toLowerCase().match(/[a-z0-9][a-z0-9.\-]{2,}/g) || []).filter(w => !STOP.has(w)));
+  $('sources').innerHTML = `<h2>Passages retrieved for “${esc(t.q)}”</h2>` +
+    t.sources.map(s => `<div class="src" id="src${s.n}"><div class="t"><i>${s.n}</i>${esc(s.title)}${s.page ? ` · p.${s.page}` : ''}</div>
+      <div class="h">${esc(s.heading)}</div>
+      <p>${esc(s.text).replace(/[A-Za-z0-9][A-Za-z0-9.\-]{2,}/g, w => words.has(w.toLowerCase()) ? `<mark>${w}</mark>` : w)}</p>
+      <div class="r">vector #${s.dense_rank ?? '–'} · keyword #${s.keyword_rank ?? '–'}</div></div>`).join('');
+  $('drawer').classList.add('open');
+  const el = $('src' + focus); if (el) { el.scrollIntoView({ block: 'center' }); el.classList.remove('hl'); void el.offsetWidth; el.classList.add('hl'); }
+}
+$('close').onclick = () => $('drawer').classList.remove('open');
+$('thread').addEventListener('click', e => { const d = e.target.dataset; if (d?.t) openSources(turns[+d.t], +d.n || 1); });
+
+function aim(el) {   // where embers should fly: the caret, clamped to the panel edge on desktop
+  const c = el.querySelector('.caret'); if (!c) return;
+  const r = c.getBoundingClientRect(), pb = $('panel').getBoundingClientRect();
+  state.target = { x: r.left + 3, y: Math.max(r.top + r.height / 2, pb.top + 4) };
+}
+
+$('ask').addEventListener('submit', async e => {
+  e.preventDefault();
+  const q = $('q').value.trim(); if (q.length < 2 || busy) return;
+  busy = true; $('go').disabled = true; $('q').value = '';
+  if (!turns.length) $('thread').innerHTML = '';
+  const t = { i: turns.length, q, sources: [] }; turns.push(t);
+  $('thread').insertAdjacentHTML('beforeend', `<article class="turn" id="t${t.i}"><div class="q">${esc(q)}</div>
+    <div class="ans"><span class="wait">searching ${docs.length} document${docs.length === 1 ? '' : 's'}…</span><span class="caret"></span></div></article>`);
+  const el = $('t' + t.i), ans = el.querySelector('.ans');
+  $('thread').scrollTop = 1e6;
+  state.mode = 'thinking';
+  let text = '';
+  try {
+    const res = await fetch('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q }) });
+    if (!res.ok) throw new Error((await res.json()).detail?.[0]?.msg || res.statusText);
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const block = buf.slice(0, i); buf = buf.slice(i + 2);
+        const ev = /^event: (.+)$/m.exec(block)?.[1], data = JSON.parse(/^data: (.*)$/m.exec(block)?.[1] || 'null');
+        if (ev === 'sources') { t.sources = data.sources; ans.querySelector('.wait').textContent = `reading ${data.sources.length} passages…`; }
+        else if (ev === 'token') {
+          if (state.mode !== 'speaking') { state.mode = 'speaking';  }
+          text += data; ans.innerHTML = withCites(text, t) + '<span class="caret"></span>';
+          aim(ans); state.emit(4);
+          $('thread').scrollTop = 1e6;
+        }
+        else if (ev === 'done') finish(t, el, data);
+        else if (ev === 'error') throw new Error(data);
+      }
+    }
+  } catch (err) { ans.textContent = 'Something broke: ' + err.message; }
+  state.mode = 'idle'; state.target = null;
+  busy = false; $('go').disabled = false; $('q').focus();
+});
+
+function finish(t, el, d) {
+  state.pulse = .5; state.energy = .8;
+  const g = d.grounding || {}, sents = g.sentences || [];
+  const seen = new Set(), keyed = !g.refused;
+  const ansEl = el.querySelector('.ans');
+  ansEl.innerHTML = sents.length
+    ? sents.map(s => `<span class="s ${s.label}" title="${esc(label(s))}">${withCites(keyed ? markKeys(s.text, seen) : s.text, t)}</span>`).join(' ')
+    : withCites(keyed ? markKeys(d.answer, seen) : d.answer, t);
+  ansEl.querySelectorAll('.kw').forEach((k, i) => state.form(k, 120 + i * 260));
+  const sc = g.score == null ? null : Math.round(g.score * 100);
+  const col = sc == null ? 'var(--dim)' : sc >= 80 ? 'var(--ok)' : sc >= 50 ? 'var(--warn)' : 'var(--bad)';
+  el.insertAdjacentHTML('beforeend', `<div class="meta">
+    ${g.refused ? '<span>not in the documents</span>' : sc != null ? `<span class="g" style="color:${col}">grounded ${sc}%</span>` : ''}
+    <span>${t.sources.length} passages · ${d.retrieve_ms} ms retrieval · ${(d.total_ms / 1000).toFixed(1)} s</span>
+    <span>${esc(d.backend)}</span>
+    ${t.sources.length ? `<a data-t="${t.i}" data-n="1">sources →</a>` : ''}</div>`);
+}
+function label(s) {
+  if (s.label === 'exempt') return 'no claim to check';
+  let x = `${s.label} (${Math.round(s.score * 100)}%)`;
+  if (s.missing_ids?.length) x += ' · not in sources: ' + s.missing_ids.join(', ');
+  if (s.evidence) x += '\nclosest source line: ' + s.evidence;
+  return x;
+}
+
+refresh(); $('q').focus();
+}
+</script>
+</body>
+</html>
