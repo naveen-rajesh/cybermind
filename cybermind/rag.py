@@ -7,7 +7,7 @@ from typing import Iterator
 
 from .config import Settings, settings
 from .embed import get_embedder
-from .grounding import check
+from .grounding import check, warm
 from .ingest import chunk_document
 from .prompts import REFUSAL
 from .llm import Extractive, pick_backend
@@ -42,6 +42,9 @@ class Engine:
             raise ValueError("No readable text found (a scanned PDF needs OCR first).")
         vecs = self.embedder.documents([f"{c.title}. {c.heading}. {c.text}" for c in chunks])
         self.store.add(chunks, vecs)
+        # embed every source sentence now, while nobody is waiting, so the grounding
+        # check at question time only has to embed the answer
+        warm(self.embedder, [c.text for c in chunks])
         return {"doc_id": doc_id, "title": title, "chunks": len(chunks),
                 "ms": round((time.perf_counter() - t0) * 1000)}
 

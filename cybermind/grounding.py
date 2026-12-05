@@ -61,11 +61,16 @@ def _embed(embedder, texts: list[str]) -> np.ndarray:
     name = getattr(embedder, "name", "")
     todo = [t for t in dict.fromkeys(texts) if (name, t) not in _cache]
     if todo:
-        if len(_cache) > 20000:
+        if len(_cache) > 200000:
             _cache.clear()
         for t, v in zip(todo, embedder.documents(todo), strict=True):
             _cache[(name, t)] = v
     return np.array([_cache[(name, t)] for t in texts]) if texts else np.zeros((0, 1))
+
+
+def warm(embedder, texts: list[str]) -> None:
+    """Pre-embed the sentence units of these passages (called at ingest)."""
+    _embed(embedder, [u for t in texts for u in _units(t)])
 
 
 def _norm_id(s: str) -> str:
