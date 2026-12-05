@@ -46,6 +46,21 @@ class SentenceCheck:
     missing_ids: list[str]
 
 
+_cache: dict[tuple[str, str], np.ndarray] = {}
+
+
+def _embed(embedder, texts: list[str]) -> np.ndarray:
+    """Embed with a small cache: the same source sentences come back question after question."""
+    name = getattr(embedder, "name", "")
+    todo = [t for t in dict.fromkeys(texts) if (name, t) not in _cache]
+    if todo:
+        if len(_cache) > 20000:
+            _cache.clear()
+        for t, v in zip(todo, embedder.documents(todo), strict=True):
+            _cache[(name, t)] = v
+    return np.array([_cache[(name, t)] for t in texts]) if texts else np.zeros((0, 1))
+
+
 def _norm_id(s: str) -> str:
     return s.lower().replace(",", "")
 
@@ -55,11 +70,16 @@ def check(answer: str, hits, embedder) -> dict:
     src_sents = [[s for s in split_sentences(t) if len(s) > 12] or [t] for t in sources]
     lo, hi = CALIBRATION.get(getattr(embedder, "name", ""), DEFAULT_CAL)
 
-    flat = [(si, s) for si, ss in enumerate(src_sents) for s in ss]
-    src_vecs = embedder.documents([s for _, s in flat]) if flat else np.zeros((0, 1))
+    answer_sents = split_sentences(answer)
+    # Only embed the sources the answer actually cites (all of them if it cites none):
+    # on a small CPU, embedding every sentence of six passages is most of the latency.
+    cited = {int(n) for n in CITE.findall(answer) if 1 <= int(n) <= len(sources)} or set(range(1, len(sources) + 1))
+    flat = [(si, s) for si, ss in enumerate(src_sents) if si + 1 in cited for s in ss]
+    vecs = _embed(embedder, [s for _, s in flat] + [CITE.sub("", a).strip() for a in answer_sents])
+    src_vecs, ans_vecs = vecs[:len(flat)], vecs[len(flat):]
     results: list[SentenceCheck] = []
 
-    for sent in split_sentences(answer):
+    for ai, sent in enumerate(answer_sents):
         cites = [int(n) for n in CITE.findall(sent)]
         bare = CITE.sub("", sent).strip()
         if REFUSAL.lower().rstrip(".") in bare.lower() or len(tokens(bare)) < 3:
@@ -72,7 +92,7 @@ def check(answer: str, hits, embedder) -> dict:
 
         best, best_src, best_s = 0.0, None, None
         if flat:
-            qv = embedder.documents([bare])[0]
+            qv = ans_vecs[ai]
             claim = set(tokens(bare))
             for (si, s), v in zip(flat, src_vecs, strict=True):
                 if si + 1 not in pool:

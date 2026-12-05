@@ -16,6 +16,8 @@ ALLOWED = (".pdf", ".md", ".markdown", ".txt", ".html", ".htm")
 
 
 log = logging.getLogger("cybermind")
+# non-breaking / typographic hyphens and spaces -> plain ASCII
+PLAIN = str.maketrans({"\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u00a0": " ", "\u202f": " "})
 
 
 class Engine:
@@ -62,6 +64,7 @@ class Engine:
         if hits:
             try:
                 for tok in backend.stream(question, hits):
+                    tok = tok.translate(PLAIN)   # models like non-breaking hyphens; IOCs need real ones
                     parts.append(tok)
                     yield "token", tok
             except Exception as e:

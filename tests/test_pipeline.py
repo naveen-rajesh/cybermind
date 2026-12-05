@@ -98,3 +98,8 @@ def test_pdf_subheadings_keep_their_numbered_section():
     secs = sections([("3. Timeline\nTime (UTC) Event\n14 Aug 02:13\nfirst exploitation\n4. Root Cause\nthe firewall rule", 1)], markdown=False)
     assert secs[0].heading == ["3. Timeline", "Time (UTC) Event"]
     assert secs[-1].heading == ["4. Root Cause"]
+
+
+def test_typographic_hyphens_are_normalised():
+    from cybermind.rag import PLAIN
+    assert "ci\u2011artifact\u2011uploader, 14\u201322 Aug".translate(PLAIN) == "ci-artifact-uploader, 14-22 Aug"
