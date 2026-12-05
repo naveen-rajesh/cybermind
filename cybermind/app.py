@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import threading
 import time
@@ -14,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .config import settings
+from .grounding import load_cache
 from .llm import pick_backend
 from .rag import ALLOWED, Engine
 
@@ -34,11 +36,25 @@ visitor_docs: deque[str] = deque()
 _hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
 
 
+def seed_files() -> list[Path]:
+    return [f for d in filter(None, (x.strip() for x in settings.seed_dirs.split(",")))
+            for f in sorted(Path(d).glob("*"))
+            if f.suffix.lower() in ALLOWED and not f.stem.upper().startswith(("QUESTIONS", "README"))]
+
+
 def _seed() -> None:
-    for d in filter(None, (x.strip() for x in settings.seed_dirs.split(","))):
-        for f in sorted(Path(d).glob("*")):
-            if f.suffix.lower() in ALLOWED and not f.stem.upper().startswith(("QUESTIONS", "README")):
-                seeded.add(engine.ingest(f.name, f.read_bytes())["doc_id"])
+    # The Render build runs `python -m cybermind.prebuild`, which indexes these files and
+    # pre-embeds their sentences, so on a cold start this is only a hash comparison.
+    cache = settings.data_dir / "sentences.npz"
+    if cache.exists():
+        load_cache(cache)
+    have = {d["doc_id"] for d in engine.store.documents()}
+    for f in seed_files():
+        data = f.read_bytes()
+        doc_id = hashlib.sha256(data).hexdigest()[:16]
+        if doc_id not in have:
+            engine.ingest(f.name, data)
+        seeded.add(doc_id)
 
 
 if settings.seed_dirs:

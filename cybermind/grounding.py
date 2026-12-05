@@ -68,6 +68,19 @@ def _embed(embedder, texts: list[str]) -> np.ndarray:
     return np.array([_cache[(name, t)] for t in texts]) if texts else np.zeros((0, 1))
 
 
+def save_cache(path) -> None:
+    keys = list(_cache)
+    np.savez_compressed(path, vecs=np.array([_cache[k] for k in keys], dtype=np.float32) if keys else np.zeros((0, 384)),
+                        names=np.array([k[0] for k in keys]), texts=np.array([k[1] for k in keys]))
+
+
+def load_cache(path) -> int:
+    with np.load(path, allow_pickle=False) as z:
+        for n, t, v in zip(z["names"], z["texts"], z["vecs"], strict=True):
+            _cache[(str(n), str(t))] = v
+    return len(_cache)
+
+
 def warm(embedder, texts: list[str]) -> None:
     """Pre-embed the sentence units of these passages (called at ingest)."""
     _embed(embedder, [u for t in texts for u in _units(t)])
