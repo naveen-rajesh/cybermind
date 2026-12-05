@@ -9,6 +9,7 @@ from .config import Settings, settings
 from .embed import get_embedder
 from .grounding import check
 from .ingest import chunk_document
+from .prompts import REFUSAL
 from .llm import Extractive, pick_backend
 from .store import Store
 
@@ -80,7 +81,16 @@ class Engine:
             parts.append(msg)
             yield "token", msg
         answer = "".join(parts).strip()
-        grounding = check(answer, hits, self.embedder) if hits else {"score": None, "sentences": []}
+        t_llm = time.perf_counter()
+        if not hits:
+            grounding = {"score": None, "sentences": []}
+        elif answer.rstrip(".").lower() == REFUSAL.rstrip(".").lower():
+            grounding = {"score": None, "refused": True, "sentences": [
+                {"text": answer, "cites": [], "label": "exempt", "score": 1.0, "evidence": None, "source": None, "missing_ids": []}]}
+        else:
+            grounding = check(answer, hits, self.embedder)
+        log.warning("ask timing: retrieve %d ms, model %d ms, check %d ms", retrieve_ms,
+                    (t_llm - t0) * 1000 - retrieve_ms, (time.perf_counter() - t_llm) * 1000)
         yield "done", {"answer": answer, "grounding": grounding, "retrieve_ms": retrieve_ms,
                        "total_ms": round((time.perf_counter() - t0) * 1000), "backend": backend_name}
 

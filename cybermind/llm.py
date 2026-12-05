@@ -94,6 +94,8 @@ class OpenAICompatible:
         body = {"model": self.model, "stream": True, "temperature": 0.1,
                 "messages": [{"role": "system", "content": SYSTEM},
                              {"role": "user", "content": user_message(question, hits)}]}
+        if "gpt-oss" in self.model:
+            body["reasoning_effort"] = "low"   # reasoning models think before writing; keep it short
         headers = {"Authorization": f"Bearer {self.key}"}
         with httpx.stream("POST", f"{self.base}/chat/completions", json=body, headers=headers,
                           timeout=120) as r:
