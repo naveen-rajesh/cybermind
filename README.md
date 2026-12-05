@@ -1,5 +1,7 @@
 # Cybermind
 
+**Live demo:** https://cybermind-f5b5.onrender.com (free instance: the first load after it's been idle takes about a minute)
+
 Ask questions about your own security documents — incident reports, threat briefs, vendor advisories, runbooks — and get short answers where every sentence points back to the passage it came from. If the documents don't say it, it tells you so instead of guessing.
 
 I built this because skimming a 30-page IR report to find "which account did they pivot with" is slow, and general chatbots will happily invent a CVE number that looks right. In security work a wrong identifier is worse than no answer.
