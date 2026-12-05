@@ -1,0 +1,104 @@
+"""Groundedness: is each sentence of the answer actually backed by what it cites?
+
+For every sentence:
+  1. Identifiers first. A CVE ID, IP, hash, ATT&CK ID or number that isn't in
+     the cited sources is a hard fail: that's the classic RAG hallucination,
+     and in security a wrong IOC is worse than no answer.
+  2. Then support: compare the sentence with every sentence of its cited
+     sources, using embedding similarity and how many of its content words
+     appear in the source. The best match decides.
+  3. A sentence with no citation can still be supported by some source, but it
+     only counts half: the reader has no way to check it.
+
+Labels: supported (1.0), weak (0.5), unsupported (0.0). The answer's score is
+the average over sentences that make a claim; the refusal sentence is exempt.
+This is a cheap, deterministic check, not an LLM judge: it runs on every
+answer in milliseconds and gives the same result every time.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, dataclass
+
+import numpy as np
+
+from .llm import split_sentences
+from .prompts import REFUSAL
+from .store import tokens
+
+CITE = re.compile(r"\[(\d+)\]")
+IDENT = re.compile(r"\bCVE-\d{4}-\d{4,}\b|\b\d{1,3}(?:\.\d{1,3}){3}\b|\bT\d{4}(?:\.\d{3})?\b"
+                   r"|\b[a-fA-F0-9]{32,64}\b|\b\d[\d,.:/%-]*\d\b|\b\d\b")
+
+# embedding cosine ranges that mean "unrelated" -> "same claim", per embedder
+CALIBRATION = {"hash-bow": (0.15, 0.75)}
+DEFAULT_CAL = (0.55, 0.88)   # bge-small cosines sit high even for loosely related text
+
+
+@dataclass
+class SentenceCheck:
+    text: str
+    cites: list[int]
+    label: str            # supported | weak | unsupported | exempt
+    score: float
+    evidence: str | None  # best-matching source sentence
+    source: int | None
+    missing_ids: list[str]
+
+
+def _norm_id(s: str) -> str:
+    return s.lower().replace(",", "")
+
+
+def check(answer: str, hits, embedder) -> dict:
+    sources = [h.payload["text"] for h in hits]
+    src_sents = [[s for s in split_sentences(t) if len(s) > 12] or [t] for t in sources]
+    lo, hi = CALIBRATION.get(getattr(embedder, "name", ""), DEFAULT_CAL)
+
+    flat = [(si, s) for si, ss in enumerate(src_sents) for s in ss]
+    src_vecs = embedder.documents([s for _, s in flat]) if flat else np.zeros((0, 1))
+    results: list[SentenceCheck] = []
+
+    for sent in split_sentences(answer):
+        cites = [int(n) for n in CITE.findall(sent)]
+        bare = CITE.sub("", sent).strip()
+        if REFUSAL.lower().rstrip(".") in bare.lower() or len(tokens(bare)) < 3:
+            results.append(SentenceCheck(sent, cites, "exempt", 1.0, None, None, []))
+            continue
+        valid = [c for c in cites if 1 <= c <= len(sources)]
+        pool = valid or list(range(1, len(sources) + 1))
+        cited_text = " ".join(sources[c - 1] for c in pool).lower()
+        missing = [i for i in IDENT.findall(bare) if _norm_id(i) not in cited_text.replace(",", "")]
+
+        best, best_src, best_s = 0.0, None, None
+        if flat:
+            qv = embedder.documents([bare])[0]
+            claim = set(tokens(bare))
+            for (si, s), v in zip(flat, src_vecs, strict=True):
+                if si + 1 not in pool:
+                    continue
+                cos = float(np.dot(qv, v) / ((np.linalg.norm(qv) * np.linalg.norm(v)) or 1.0))
+                sem = min(max((cos - lo) / (hi - lo), 0.0), 1.0)
+                lex = len(claim & set(tokens(s))) / max(len(claim), 1)
+                score = 0.5 * sem + 0.5 * lex
+                if score > best:
+                    best, best_src, best_s = score, si + 1, s
+
+        if missing:
+            label = "unsupported"
+        elif best >= 0.55:
+            label = "supported" if valid else "weak"
+        elif best >= 0.35:
+            label = "weak"
+        else:
+            label = "unsupported"
+        if cites and not valid:
+            label = "unsupported"        # cites a source that doesn't exist
+        results.append(SentenceCheck(sent, cites, label, round(best, 3), best_s, best_src, missing))
+
+    claims = [r for r in results if r.label != "exempt"]
+    value = {"supported": 1.0, "weak": 0.5, "unsupported": 0.0}
+    score = round(sum(value[r.label] for r in claims) / len(claims), 3) if claims else None
+    return {"score": score, "refused": bool(results) and all(r.label == "exempt" for r in results)
+            and REFUSAL.lower()[:20] in answer.lower(),
+            "sentences": [asdict(r) for r in results]}

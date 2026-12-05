@@ -1,0 +1,77 @@
+"""The pipeline: ingest documents, answer questions, check the answers."""
+from __future__ import annotations
+
+import time
+from typing import Iterator
+
+from .config import Settings, settings
+from .embed import get_embedder
+from .grounding import check
+from .ingest import chunk_document
+from .llm import pick_backend
+from .store import Store
+
+ALLOWED = (".pdf", ".md", ".markdown", ".txt", ".html", ".htm")
+
+
+class Engine:
+    def __init__(self, cfg: Settings = settings, backend=None):
+        self.cfg = cfg
+        self.embedder = get_embedder(cfg.embedder, cfg.embed_model)
+        self.store = Store(cfg.data_dir, self.embedder.dim)
+        self._backend = backend
+
+    def backend(self):
+        if self._backend is not None:
+            return self._backend, f"{self._backend.name} (pinned)"
+        return pick_backend()
+
+    def ingest(self, name: str, data: bytes) -> dict:
+        if not name.lower().endswith(ALLOWED):
+            raise ValueError(f"Unsupported file type. Use one of: {', '.join(ALLOWED)}")
+        t0 = time.perf_counter()
+        doc_id, title, chunks = chunk_document(name, data, self.cfg.chunk_words, self.cfg.chunk_overlap)
+        if not chunks:
+            raise ValueError("No readable text found (a scanned PDF needs OCR first).")
+        vecs = self.embedder.documents([f"{c.title}. {c.heading}. {c.text}" for c in chunks])
+        self.store.add(chunks, vecs)
+        return {"doc_id": doc_id, "title": title, "chunks": len(chunks),
+                "ms": round((time.perf_counter() - t0) * 1000)}
+
+    def retrieve(self, question: str):
+        qv = self.embedder.query(question)
+        return self.store.search(question, qv, self.cfg.top_k, self.cfg.candidates)
+
+    def ask(self, question: str) -> Iterator[tuple[str, object]]:
+        """Yields ("sources", [...]), ("token", str)*, ("done", {...})."""
+        t0 = time.perf_counter()
+        hits = self.retrieve(question)
+        backend, why = self.backend()
+        yield "sources", {"model": why, "sources": [
+            {"n": i + 1, "title": h.payload["title"], "heading": h.payload["heading"],
+             "page": h.payload.get("page"), "text": h.payload["text"],
+             "dense_rank": h.dense_rank, "keyword_rank": h.sparse_rank}
+            for i, h in enumerate(hits)]}
+        retrieve_ms = round((time.perf_counter() - t0) * 1000)
+        parts: list[str] = []
+        if hits:
+            for tok in backend.stream(question, hits):
+                parts.append(tok)
+                yield "token", tok
+        else:
+            msg = "No documents yet. Upload a report and ask again."
+            parts.append(msg)
+            yield "token", msg
+        answer = "".join(parts).strip()
+        grounding = check(answer, hits, self.embedder) if hits else {"score": None, "sentences": []}
+        yield "done", {"answer": answer, "grounding": grounding, "retrieve_ms": retrieve_ms,
+                       "total_ms": round((time.perf_counter() - t0) * 1000), "backend": backend.name}
+
+    def answer(self, question: str) -> dict:
+        out = {}
+        for kind, val in self.ask(question):
+            if kind == "sources":
+                out["sources"] = val["sources"]
+            elif kind == "done":
+                out.update(val)
+        return out
