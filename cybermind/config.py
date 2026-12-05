@@ -36,5 +36,11 @@ class Settings:
 
     max_upload_mb: int = int(_env("MAX_UPLOAD_MB", "20"))
 
+    # public demo mode: preload SEED_DIRS, protect those docs, cap and rate-limit visitors
+    demo: bool = _env("DEMO", "0") == "1"
+    seed_dirs: str = _env("SEED_DIRS", "")
+    demo_max_uploads: int = int(_env("DEMO_MAX_UPLOADS", "8"))
+    demo_asks_per_10min: int = int(_env("DEMO_ASKS_PER_10MIN", "25"))
+
 
 settings = Settings()

@@ -52,6 +52,7 @@
             -webkit-mask-image: linear-gradient(transparent 0, #000 64px, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(transparent 0, #000 64px, #000 calc(100% - 24px), transparent); }
   #thread::-webkit-scrollbar { display: none; }
   .empty { max-width: 460px; margin: 18vh 0 0; color: var(--dim); font-size: 15px; line-height: 1.65; }
+  .empty .demo { font-size: 13px; margin-top: 18px; padding-left: 12px; border-left: 2px solid var(--ember); }
   .empty h2 { color: var(--ink); font-size: 26px; font-weight: 500; line-height: 1.2; margin: 0 0 12px; letter-spacing: -.01em; }
   .turn { max-width: 620px; padding: 0 0 34px; margin: 0 0 34px; border-bottom: 1px solid rgba(255,255,255,.05); animation: rise .45s ease-out; }
   @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
@@ -335,7 +336,7 @@ document.addEventListener('pointerleave', () => { mouse.x = mouse.y = -1e4; });
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const turns = [];
-let docs = [], busy = false;
+let docs = [], busy = false, demo = false;
 
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600); }
 
@@ -343,15 +344,16 @@ async function refresh() {
   let chunks = 0, llm = '';
   try {
     const [h, d] = await Promise.all([fetch('/api/health').then(r => r.json()), fetch('/api/docs').then(r => r.json())]);
-    docs = d; chunks = h.chunks; llm = h.llm;
+    docs = d; chunks = h.chunks; llm = h.llm; demo = !!h.demo;
     $('status').innerHTML = `<b>${d.length}</b> docs · <b>${chunks}</b> chunks · ${esc(llm)}`;
   } catch { $('status').textContent = 'server offline'; }
   state.empty = !docs.length;
   $('shelf').innerHTML = docs.map(x => `<span class="doc" title="${esc(x.title)}"><span>${esc(x.title)}</span><small>${x.chunks}</small>
-    <button data-id="${esc(x.doc_id)}" aria-label="Remove ${esc(x.title)}">×</button></span>`).join('');
+    ${x.locked ? '' : `<button data-id="${esc(x.doc_id)}" aria-label="Remove ${esc(x.title)}">×</button>`}</span>`).join('');
   $('stagehint').textContent = docs.length ? '' : 'drop a report anywhere';
   if (!turns.length) $('thread').innerHTML = `<div class="empty">${docs.length
-    ? `<h2>Ask about ${docs.length} report${docs.length > 1 ? 's' : ''}.</h2>Answers come only from your documents. Every sentence carries a citation, and anything the sources don't back up gets underlined.`
+    ? `<h2>Ask about ${docs.length} report${docs.length > 1 ? 's' : ''}.</h2>Answers come only from your documents. Every sentence carries a citation, and anything the sources don't back up gets underlined.${demo
+      ? `<p class="demo">This is a public demo with ${docs.length} fictional reports loaded. Anything you upload is visible to other visitors and wiped on restart, so don't upload real or sensitive documents.</p>` : ''}`
     : `<h2>Nothing to read yet.</h2>Drop an incident report, threat brief or advisory onto the page, or use the + button. PDF, Markdown, text and HTML work.`}</div>`;
 }
 $('shelf').addEventListener('click', async e => {

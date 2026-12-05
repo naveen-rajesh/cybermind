@@ -38,6 +38,10 @@ No Ollama? Set `LLM=openai` with `OPENAI_API_KEY` (defaults to Groq's OpenAI-com
 | `EMBEDDER` | `fastembed` | `hash` = tiny offline embedder, used in tests |
 | `CYBERMIND_DATA` | `data/` | where Qdrant and the chunk index live |
 
+## Deploy
+
+`render.yaml` deploys the public demo on Render's free plan. The writing model runs on Groq (set `OPENAI_API_KEY` in the Render dashboard); retrieval, citations and the grounding check run on the server. With `DEMO=1` it preloads `samples/` and `test-report/`, keeps those from being deleted, caps visitor uploads at 8 (oldest dropped) and rate-limits questions per IP. The free instance sleeps when idle, so the first request after a while takes about a minute.
+
 ## Evaluate
 
 ```bash

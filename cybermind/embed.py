@@ -25,8 +25,10 @@ class FastEmbedder:
     dim = 384
 
     def __init__(self, model: str):
+        import os
         from fastembed import TextEmbedding
-        self.model = TextEmbedding(model)
+        # FASTEMBED_CACHE lets a deploy download the model at build time instead of on first request
+        self.model = TextEmbedding(model, cache_dir=os.environ.get("FASTEMBED_CACHE") or None)
         self.name = model
 
     def documents(self, texts: list[str]) -> np.ndarray:

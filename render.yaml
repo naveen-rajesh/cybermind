@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: cybermind
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: >-
+      pip install -r requirements.txt &&
+      python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5', cache_dir='.fastembed')"
+    startCommand: uvicorn cybermind.app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: FASTEMBED_CACHE
+        value: .fastembed
+      - key: CYBERMIND_DATA
+        value: /tmp/cybermind
+      - key: DEMO
+        value: "1"
+      - key: SEED_DIRS
+        value: samples,test-report
+      - key: LLM
+        value: openai
+      - key: OPENAI_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: OPENAI_MODEL
+        value: llama-3.3-70b-versatile
+      - key: OPENAI_API_KEY
+        sync: false

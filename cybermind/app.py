@@ -4,9 +4,11 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
+import time
+from collections import defaultdict, deque
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -22,6 +24,42 @@ engine = Engine(settings)
 _ingest_lock = threading.Lock()
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
+# --- demo mode -------------------------------------------------------------
+# The public deploy shares one index between every visitor and runs on a free
+# box with a free LLM key, so: the sample reports are loaded at boot and can't
+# be deleted, visitor uploads are capped (oldest evicted), and asks/uploads are
+# rate-limited per IP.
+seeded: set[str] = set()
+visitor_docs: deque[str] = deque()
+_hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+
+
+def _seed() -> None:
+    for d in filter(None, (x.strip() for x in settings.seed_dirs.split(","))):
+        for f in sorted(Path(d).glob("*")):
+            if f.suffix.lower() in ALLOWED:
+                seeded.add(engine.ingest(f.name, f.read_bytes())["doc_id"])
+
+
+if settings.seed_dirs:
+    _seed()
+
+
+def _client(req: Request) -> str:
+    fwd = req.headers.get("x-forwarded-for", "")
+    return fwd.split(",")[0].strip() or (req.client.host if req.client else "?")
+
+
+def _limit(req: Request, what: str, per_10min: int) -> None:
+    if not settings.demo:
+        return
+    q, now = _hits[(_client(req), what)], time.monotonic()
+    while q and now - q[0] > 600:
+        q.popleft()
+    if len(q) >= per_10min:
+        raise HTTPException(429, "That's a lot of questions for a demo. Try again in a few minutes.")
+    q.append(now)
+
 
 class Question(BaseModel):
     q: str = Field(min_length=2, max_length=500)
@@ -35,26 +73,36 @@ def index():
 @app.get("/api/health")
 def health():
     _, why = pick_backend()
-    return {"ok": True, "chunks": engine.store.count(), "embedder": engine.embedder.name, "llm": why}
+    return {"ok": True, "chunks": engine.store.count(), "embedder": engine.embedder.name, "llm": why,
+            "demo": settings.demo}
 
 
 @app.get("/api/docs")
 def docs():
-    return engine.store.documents()
+    return [{**d, "locked": d["doc_id"] in seeded and settings.demo} for d in engine.store.documents()]
 
 
 @app.post("/api/upload")
-async def upload(file: UploadFile = File(...)):
+async def upload(request: Request, file: UploadFile = File(...)):
+    _limit(request, "upload", 6)
     name = Path(file.filename or "upload.txt").name
     if not name.lower().endswith(ALLOWED):
         raise HTTPException(415, f"Use one of: {', '.join(ALLOWED)}")
-    data = await file.read(settings.max_upload_mb * 1024 * 1024 + 1)
-    if len(data) > settings.max_upload_mb * 1024 * 1024:
-        raise HTTPException(413, f"Max {settings.max_upload_mb} MB")
+    cap = (5 if settings.demo else settings.max_upload_mb) * 1024 * 1024
+    data = await file.read(cap + 1)
+    if len(data) > cap:
+        raise HTTPException(413, f"Max {cap // 1024 // 1024} MB")
 
     def work():
         with _ingest_lock:
-            return engine.ingest(name, data)
+            out = engine.ingest(name, data)
+            if settings.demo and out["doc_id"] not in seeded:
+                if out["doc_id"] in visitor_docs:
+                    visitor_docs.remove(out["doc_id"])
+                visitor_docs.append(out["doc_id"])
+                while len(visitor_docs) > settings.demo_max_uploads:
+                    engine.store.delete_doc(visitor_docs.popleft())
+            return out
     try:
         return await asyncio.to_thread(work)
     except ValueError as e:
@@ -63,14 +111,20 @@ async def upload(file: UploadFile = File(...)):
 
 @app.delete("/api/docs/{doc_id}")
 def delete(doc_id: str):
+    if settings.demo and doc_id in seeded:
+        raise HTTPException(403, "The sample reports stay in the demo")
     n = engine.store.delete_doc(doc_id)
     if not n:
         raise HTTPException(404, "No such document")
+    if doc_id in visitor_docs:
+        visitor_docs.remove(doc_id)
     return {"deleted": n}
 
 
 @app.post("/api/ask")
-def ask(body: Question):
+def ask(body: Question, request: Request):
+    _limit(request, "ask", settings.demo_asks_per_10min)
+
     def events():
         try:
             for kind, val in engine.ask(body.q.strip()):
