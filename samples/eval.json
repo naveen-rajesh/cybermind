@@ -1,0 +1,18 @@
+[
+  {"q": "How did the attackers first get into Northwind Freight's network?", "expect": ["CVE-2024-3400"], "doc": "Northwind"},
+  {"q": "Which account did the attackers use to reach the domain controller?", "expect": ["svc-backup"], "doc": "Northwind"},
+  {"q": "Where was the stolen data sent?", "expect": ["203.0.113.45"], "doc": "Northwind"},
+  {"q": "How long were the attackers inside before the encryption?", "expect": ["11 days"], "doc": "Northwind"},
+  {"q": "Why wasn't the VPN appliance patched?", "expect": ["excluded from the monthly patch cycle"], "doc": "Northwind"},
+  {"q": "What is the SHA-256 of the ransomware binary?", "expect": ["9f2c4b7a1e0d3c5b"], "doc": "Northwind"},
+  {"q": "What subject line did the GREYLEDGER emails use?", "expect": ["Overdue Invoice"], "doc": "Phishing"},
+  {"q": "Which ATT&CK technique covers the hidden inbox rules?", "expect": ["T1564.008"], "doc": "Phishing"},
+  {"q": "Why did password resets not stop the phishing attackers?", "expect": ["session cookies"], "doc": "Phishing"},
+  {"q": "How many users entered their credentials?", "expect": ["9 entered credentials"], "doc": "Phishing"},
+  {"q": "Which ShareVault version fixes the SQL injection?", "expect": ["7.4.3"], "doc": "ShareVault"},
+  {"q": "What is the CVSS score of CVE-2026-11873?", "expect": ["9.8"], "doc": "ShareVault"},
+  {"q": "What web shell name should I search for on ShareVault servers?", "expect": ["human2.aspx"], "doc": "ShareVault"},
+  {"q": "What should you do if a ShareVault server was compromised?", "expect": ["rebuilt"], "doc": "ShareVault"},
+  {"q": "Who won the 2022 FIFA World Cup?", "expect": [], "doc": null},
+  {"q": "What is the recommended dosage of ibuprofen?", "expect": [], "doc": null}
+]
