@@ -46,6 +46,13 @@ class SentenceCheck:
     missing_ids: list[str]
 
 
+def _units(text: str) -> list[str]:
+    """Source sentences, plus each pair of neighbours: answers often merge two adjacent facts
+    into one sentence, and neither source sentence alone covers it."""
+    ss = [s for s in split_sentences(text) if len(s) > 12] or [text]
+    return ss + [f"{a} {b}" for a, b in zip(ss, ss[1:])]
+
+
 _cache: dict[tuple[str, str], np.ndarray] = {}
 
 
@@ -67,7 +74,7 @@ def _norm_id(s: str) -> str:
 
 def check(answer: str, hits, embedder) -> dict:
     sources = [h.payload["text"] for h in hits]
-    src_sents = [[s for s in split_sentences(t) if len(s) > 12] or [t] for t in sources]
+    src_sents = [_units(t) for t in sources]
     lo, hi = CALIBRATION.get(getattr(embedder, "name", ""), DEFAULT_CAL)
 
     answer_sents = split_sentences(answer)

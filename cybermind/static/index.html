@@ -388,7 +388,7 @@ function markKeys(text, seen) {
     seen.add(m); return `\u0001${m}\u0002`;
   });
 }
-const withCites = (text, t) => esc(text).replace(/\[(\d+)\]/g, (m, n) => t.sources[n - 1] ? `<span class="cite" data-t="${t.i}" data-n="${n}">${n}</span>` : m)
+const withCites = (text, t) => esc(text.replace(/\[(\d+)\](?:\s*\[\1\])+/g, '[$1]')).replace(/\[(\d+)\]/g, (m, n) => t.sources[n - 1] ? `<span class="cite" data-t="${t.i}" data-n="${n}">${n}</span>` : m)
   .replace(/\u0001(.*?)\u0002/g, '<span class="kw forming">$1</span>');
 
 function openSources(t, focus) {

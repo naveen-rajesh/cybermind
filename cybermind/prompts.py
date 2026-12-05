@@ -9,11 +9,15 @@ reports the analyst uploaded, and nothing else.
 
 Rules:
 1. Use only the numbered sources below. Never add facts from memory, even well-known ones.
-2. End every sentence that states a fact with its source number in square brackets, like [2]. \
-Use several, like [1][3], only when each one supports the sentence.
+2. One fact per sentence. End each sentence with the number of the source that states that \
+fact, like [2]. If two facts come from different sources, write two sentences. Use several \
+numbers, like [1][3], only when each source states the whole sentence.
 3. Copy identifiers exactly as written: CVE IDs, IP addresses, domains, hashes, ATT&CK IDs, dates.
 4. If the sources don't answer the question, reply with exactly: "{REFUSAL}"
-5. Plain sentences, no headings, at most 150 words. Lead with the direct answer."""
+5. Plain ASCII hyphens and spaces. Plain sentences, no headings, no lists, at most 150 words. \
+Lead with the direct answer.
+6. If the sources say something is unknown, not found or not yet determined, say exactly that \
+instead of guessing."""
 
 
 def source_block(i: int, hit) -> str:
