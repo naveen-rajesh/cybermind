@@ -37,7 +37,7 @@ _hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
 def _seed() -> None:
     for d in filter(None, (x.strip() for x in settings.seed_dirs.split(","))):
         for f in sorted(Path(d).glob("*")):
-            if f.suffix.lower() in ALLOWED:
+            if f.suffix.lower() in ALLOWED and not f.stem.upper().startswith(("QUESTIONS", "README")):
                 seeded.add(engine.ingest(f.name, f.read_bytes())["doc_id"])
 
 

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import Iterator
 
@@ -24,6 +25,8 @@ SENT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
 def split_sentences(text: str) -> list[str]:
     return [s.strip() for s in SENT.split(text.strip()) if s.strip()]
 
+
+log = logging.getLogger("cybermind")
 
 class Ollama:
     name = "ollama"
@@ -57,8 +60,31 @@ class Ollama:
 class OpenAICompatible:
     name = "openai"
 
+    # tried in order if the configured model isn't available to this key
+    FALLBACKS = ("llama-3.3-70b-versatile", "openai/gpt-oss-120b", "llama-3.1-8b-instant", "openai/gpt-oss-20b")
+    _resolved: dict[tuple[str, str], str] = {}
+
     def __init__(self, base: str, model: str, key: str):
         self.base, self.model, self.key = base.rstrip("/"), model, key
+        if key:
+            self.model = self._resolve(model)
+
+    def _resolve(self, want: str) -> str:
+        """Ask the provider which models this key can use, once, and pick the first good one."""
+        cache_key = (self.base, want)
+        if cache_key not in self._resolved:
+            try:
+                r = httpx.get(f"{self.base}/models", headers={"Authorization": f"Bearer {self.key}"}, timeout=10)
+                r.raise_for_status()
+                have = {m["id"] for m in r.json().get("data", [])}
+                pick = next((m for m in (want, *self.FALLBACKS) if m in have), want)
+                if pick != want:
+                    log.warning("model %s isn't available to this key; using %s", want, pick)
+                self._resolved[cache_key] = pick
+            except Exception as e:      # can't list models: just try the configured one
+                log.warning("couldn't list models (%s); using %s", e, want)
+                return want
+        return self._resolved[cache_key]
 
     def available(self) -> tuple[bool, str]:
         return (bool(self.key), f"{self.model} via {httpx.URL(self.base).host}" if self.key
