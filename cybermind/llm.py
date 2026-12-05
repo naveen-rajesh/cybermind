@@ -71,7 +71,9 @@ class OpenAICompatible:
         headers = {"Authorization": f"Bearer {self.key}"}
         with httpx.stream("POST", f"{self.base}/chat/completions", json=body, headers=headers,
                           timeout=120) as r:
-            r.raise_for_status()
+            if r.status_code >= 400:
+                r.read()
+                raise RuntimeError(f"{self.model} returned {r.status_code}: {r.text[:300]}")
             for line in r.iter_lines():
                 if not line.startswith("data:") or line.strip() == "data: [DONE]":
                     continue

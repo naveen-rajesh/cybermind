@@ -1,6 +1,7 @@
 """The pipeline: ingest documents, answer questions, check the answers."""
 from __future__ import annotations
 
+import logging
 import time
 from typing import Iterator
 
@@ -8,10 +9,13 @@ from .config import Settings, settings
 from .embed import get_embedder
 from .grounding import check
 from .ingest import chunk_document
-from .llm import pick_backend
+from .llm import Extractive, pick_backend
 from .store import Store
 
 ALLOWED = (".pdf", ".md", ".markdown", ".txt", ".html", ".htm")
+
+
+log = logging.getLogger("cybermind")
 
 
 class Engine:
@@ -54,10 +58,20 @@ class Engine:
             for i, h in enumerate(hits)]}
         retrieve_ms = round((time.perf_counter() - t0) * 1000)
         parts: list[str] = []
+        backend_name = backend.name
         if hits:
-            for tok in backend.stream(question, hits):
-                parts.append(tok)
-                yield "token", tok
+            try:
+                for tok in backend.stream(question, hits):
+                    parts.append(tok)
+                    yield "token", tok
+            except Exception as e:
+                # the model failed (down, rate-limited, bad key): still answer, from the sources
+                log.warning("LLM backend %s failed: %s", backend.name, e)
+                if not parts:
+                    backend_name = f"extractive (model unavailable: {str(e)[:120]})"
+                    for tok in Extractive().stream(question, hits):
+                        parts.append(tok)
+                        yield "token", tok
         else:
             msg = "No documents yet. Upload a report and ask again."
             parts.append(msg)
@@ -65,7 +79,7 @@ class Engine:
         answer = "".join(parts).strip()
         grounding = check(answer, hits, self.embedder) if hits else {"score": None, "sentences": []}
         yield "done", {"answer": answer, "grounding": grounding, "retrieve_ms": retrieve_ms,
-                       "total_ms": round((time.perf_counter() - t0) * 1000), "backend": backend.name}
+                       "total_ms": round((time.perf_counter() - t0) * 1000), "backend": backend_name}
 
     def answer(self, question: str) -> dict:
         out = {}
